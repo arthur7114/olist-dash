@@ -179,3 +179,17 @@ describe("sugestão de modelo", () => {
     expect(nomeEhKit("Kit 4 velas de ignição")).toBe(true)
   })
 })
+
+describe("completarComOlist", () => {
+  it("preenche embalagem campo a campo e fotos só quando a ficha não tem", async () => {
+    const { completarComOlist } = await import("@/lib/anuncios/modelo")
+    const r = completarComOlist(
+      { ...ficha, embalagem: { larguraCm: 9, alturaCm: null }, fotos: [] },
+      { embalagem: { larguraCm: 5, alturaCm: 2, comprimentoCm: 36, pesoKg: 0.17 }, fotos: ["https://olist/1.jpg", "nao-e-link"] },
+    )
+    expect(r.embalagem).toEqual({ larguraCm: 9, alturaCm: 2, comprimentoCm: 36, pesoKg: 0.17 })
+    expect(r.fotos).toEqual(["https://olist/1.jpg"])
+    expect(completarComOlist(ficha, { fotos: ["https://olist/1.jpg"] }).fotos).toEqual(ficha.fotos)
+    expect(completarComOlist(ficha, null)).toBe(ficha)
+  })
+})
