@@ -173,3 +173,37 @@ export async function lerCategoria(token: string, categoriaId: string, fetchFn?:
   const nome = c.path_from_root?.map((p) => p.name).join(" > ") || c.name || categoriaId
   return { nome, atributos }
 }
+
+// Busca nos anúncios ativos da própria conta, pelo texto do título: candidatos a anúncio modelo.
+
+export type AnuncioDaLoja = { id: string; title: string; price: number; category_id: string; sold_quantity?: number; permalink?: string }
+
+let sellerIdCache: Record<string, string> = {}
+
+async function meuId(token: string, fetchFn?: typeof fetch): Promise<string> {
+  if (sellerIdCache[token]) return sellerIdCache[token]
+  const me = await lerJson<{ id: string | number }>(token, "/users/me", "A conta", fetchFn)
+  sellerIdCache = { [token]: String(me.id) }
+  return sellerIdCache[token]
+}
+
+export async function buscarAnunciosDaLoja(token: string, texto: string, limite = 20, fetchFn?: typeof fetch): Promise<AnuncioDaLoja[]> {
+  const vendedor = await meuId(token, fetchFn)
+  const q = new URLSearchParams({ q: texto, status: "active", limit: String(limite) })
+  const busca = await lerJson<{ results?: string[] }>(token, `/users/${vendedor}/items/search?${q}`, "A busca de anúncios", fetchFn)
+  const ids = (busca.results ?? []).map(String)
+  if (!ids.length) return []
+  const out: AnuncioDaLoja[] = []
+  for (let i = 0; i < ids.length; i += 20) {
+    const parte = ids.slice(i, i + 20)
+    // A leitura em lote às vezes responde 403 ("resource deprecated"); aí lê um por um.
+    const lote = await mlFetch(token, "GET", `/items?ids=${parte.join(",")}`, undefined, fetchFn)
+    if (lote.status < 300 && Array.isArray(lote.data)) {
+      for (const r of lote.data as Array<{ code: number; body: AnuncioDaLoja }>) if (r.code === 200 && r.body?.id) out.push(r.body)
+      continue
+    }
+    const um = await Promise.all(parte.map((id) => lerJson<AnuncioDaLoja>(token, `/items/${id}`, `O anúncio ${id}`, fetchFn).catch(() => null)))
+    for (const a of um) if (a?.id) out.push(a)
+  }
+  return out
+}

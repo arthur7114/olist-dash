@@ -153,3 +153,29 @@ describe("fotos", () => {
     expect(caminhoFotoValido("anuncios/SW0200/../x.jpg")).toBe(false)
   })
 })
+
+describe("sugestão de modelo", () => {
+  it("tira código, ano, marca da loja e conectivos do nome da Olist", async () => {
+    const { termosDeBusca } = await import("@/lib/anuncios/modelo")
+    expect(termosDeBusca("AMORTECEDOR DA TAMPA TRASEIRA ARGO 2018 SW0888")).toEqual(["amortecedor tampa traseira", "amortecedor tampa", "amortecedor"])
+    expect(termosDeBusca("Pastilha de Freio Dianteira - Onix")).toEqual(["pastilha freio dianteira", "pastilha freio", "pastilha"])
+    expect(termosDeBusca("SW0888 2018")).toEqual([])
+    expect(termosDeBusca("KIT COM 2 PEÇAS - AMORTECEDOR TAMPA TRASEIRA PEUGEOT 206 - REF SW0888")[0]).toBe("amortecedor tampa traseira")
+  })
+  it("categoria mais comum primeiro, depois o mais vendido, sem repetir", async () => {
+    const { ranquearCandidatos } = await import("@/lib/anuncios/modelo")
+    const c = (id: string, categoriaId: string, vendidos: number) => ({ id, titulo: id, preco: 1, categoriaId, vendidos, conta: "atual", busca: "x" })
+    const r = ranquearCandidatos([c("A", "CAT1", 500), c("B", "CAT2", 10), c("C", "CAT2", 50), c("C", "CAT2", 50)])
+    expect(r.map((x) => x.id)).toEqual(["C", "B", "A"])
+  })
+  it("unitário prefere modelo unitário e par prefere par", async () => {
+    const { ranquearCandidatos, nomeEhKit } = await import("@/lib/anuncios/modelo")
+    const c = (id: string, titulo: string, vendidos: number) => ({ id, titulo, preco: 1, categoriaId: "CAT", vendidos, conta: "atual", busca: "x" })
+    const lista = [c("P", "Par Amortecedor Tampa Mala Traseira Hb20", 53), c("U", "Amortecedor Tampa Mala Traseira Uno", 19)]
+    expect(ranquearCandidatos(lista)[0].id).toBe("U")
+    expect(ranquearCandidatos(lista, 5, true)[0].id).toBe("P")
+    expect(nomeEhKit("AMORTECEDOR TAMPA TRASEIRA PEUGEOT 206 - REF SW0888")).toBe(false)
+    expect(nomeEhKit("PAR AMORTECEDOR TAMPA TRASEIRA PEUGEOT 206")).toBe(true)
+    expect(nomeEhKit("Kit 4 velas de ignição")).toBe(true)
+  })
+})

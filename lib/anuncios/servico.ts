@@ -10,8 +10,8 @@ import { fetchProductFull, fetchProductIdBySku, updateProductFull, type TinyProd
 import { buildPutBody } from "@/lib/olist-catalog-fill"
 import { MOLDES, type Formato, type Molde } from "./molde"
 import { checarFicha, embalagemDoFormato, familiasDeVeiculo, lotesDeCompatibilidade, montarDescricao, montarItem, montarTitulo, type Ficha, type ItemMl } from "./montar"
-import { adicionarCompatibilidades, contarVeiculos, criarItem, definirDescricao, lerCategoria, lerDescricao, lerItem, validarItem } from "./ml"
-import { checarFichaModelo, montarItemModelo, montarModelo, normalizarMlb, type FichaModelo, type ModeloAnuncio } from "./modelo"
+import { adicionarCompatibilidades, buscarAnunciosDaLoja, contarVeiculos, criarItem, definirDescricao, lerCategoria, lerDescricao, lerItem, validarItem } from "./ml"
+import { checarFichaModelo, montarItemModelo, montarModelo, normalizarMlb, nomeEhKit, ranquearCandidatos, termosDeBusca, type Candidato, type FichaModelo, type ModeloAnuncio } from "./modelo"
 
 export const CONTAS: MlConta[] = ["atual", "sp"]
 export const FORMATOS: Formato[] = ["unidade", "par"]
@@ -374,4 +374,43 @@ export async function consultarProduto(sku: string): Promise<ProdutoConsultado[]
     }
   }
   return out
+}
+
+// Sugere o anúncio modelo sem a pessoa precisar saber o código: parte do nome do produto na Olist
+// (ou de um texto) e procura nos anúncios ativos das duas contas, do termo mais específico ao mais amplo.
+export async function sugerirModelos(entrada: { sku?: string; texto?: string }): Promise<{ nome: string | null; buscas: string[]; candidatos: Candidato[] }> {
+  let nome = entrada.texto?.trim() || null
+  const kit = /\s-\s*(PAR|KIT)\s*$/i.test(entrada.sku ?? "")
+  if (!nome && entrada.sku) {
+    // O kit pode não ter nome bom (ou nem existir) na Olist: cai para o SKU unitário.
+    const skus = [...new Set([entrada.sku.trim(), entrada.sku.replace(/\s*-\s*(PAR|KIT)\s*$/i, "").trim()])]
+    busca: for (const sku of skus) {
+      for (const conta of CONTAS) {
+        const p = await buscarNaOlist(conta, sku).catch(() => null)
+        if (p?.produto.descricao) {
+          nome = p.produto.descricao
+          break busca
+        }
+      }
+    }
+  }
+  if (!nome) return { nome: null, buscas: [], candidatos: [] }
+  const buscas = termosDeBusca(nome)
+  const achados: Candidato[] = []
+  const usadas: string[] = []
+  for (const busca of buscas) {
+    usadas.push(busca)
+    for (const conta of CONTAS) {
+      try {
+        const token = await tokenMl(conta)
+        for (const a of await buscarAnunciosDaLoja(token, busca, 50)) {
+          achados.push({ id: a.id, titulo: a.title, preco: a.price, categoriaId: a.category_id, vendidos: a.sold_quantity ?? 0, link: a.permalink, conta, busca })
+        }
+      } catch {
+        // conta sem token ou busca recusada: segue com a outra
+      }
+    }
+    if (achados.length >= 3) break
+  }
+  return { nome, buscas: usadas, candidatos: ranquearCandidatos(achados, 5, kit || nomeEhKit(nome)) }
 }

@@ -184,3 +184,45 @@ export function montarItemModelo(modelo: ModeloAnuncio, f: FichaModelo, olist: D
     attributes: [...attrs].map(([id, value_name]) => ({ id, value_name })),
   }
 }
+
+// ---- Sugestão de anúncio modelo ----
+
+// Palavras que não dizem o tipo da peça: códigos, números, conectivos e marcas de carro comuns.
+const RUIDO = new Set(
+  "de da do das dos para com sem e em a o kit par jogo unidade unidades original novo novos nova peca pecas pcs ref sw oem lado esquerdo direito".split(" "),
+)
+
+// Do nome do produto na Olist às buscas, da mais específica à mais ampla:
+// "AMORTECEDOR TAMPA TRASEIRA ARGO 2018 SW0888" → ["amortecedor tampa traseira", "amortecedor tampa", "amortecedor"].
+export function termosDeBusca(nome: string, maxPalavras = 3): string[] {
+  const palavras = nome
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .split(/[^a-z0-9/]+/)
+    .filter((p) => p.length >= 3 && !/\d/.test(p) && !RUIDO.has(p))
+  const base = palavras.slice(0, maxPalavras)
+  const out: string[] = []
+  for (let n = base.length; n >= 1; n--) out.push(base.slice(0, n).join(" "))
+  return out
+}
+
+export type Candidato = { id: string; titulo: string; preco: number; categoriaId: string; vendidos: number; link?: string; conta: string; busca: string }
+
+const ehKit = (t: string) => /^(par|kit|jogo)\b|\b(par|kit|jogo)\s+(de\s+)?\d*\s*[a-z]/i.test(t.trim()) || /\s-\s*(par|kit)\b/i.test(t)
+
+// Produto unitário pede modelo unitário; par ou kit pede modelo de par ou kit.
+export function nomeEhKit(nome: string): boolean {
+  return ehKit(nome)
+}
+
+// Mesmo formato (unitário x par/kit) primeiro; depois a categoria mais comum; depois o mais vendido. Sem repetir.
+export function ranquearCandidatos(cands: Candidato[], max = 5, kit = false): Candidato[] {
+  const unicos = [...new Map(cands.map((c) => [c.id, c])).values()]
+  const porCategoria = new Map<string, number>()
+  for (const c of unicos) porCategoria.set(c.categoriaId, (porCategoria.get(c.categoriaId) ?? 0) + 1)
+  const formato = (c: Candidato) => (ehKit(c.titulo) === kit ? 1 : 0)
+  return unicos
+    .sort((a, b) => formato(b) - formato(a) || porCategoria.get(b.categoriaId)! - porCategoria.get(a.categoriaId)! || b.vendidos - a.vendidos)
+    .slice(0, max)
+}

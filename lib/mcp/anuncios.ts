@@ -10,6 +10,7 @@ import {
   gerarRascunhos,
   gerarRascunhosModelo,
   lerModelo,
+  sugerirModelos,
   lerRascunho,
   listarLote,
   MAX_POR_PUBLICACAO,
@@ -28,7 +29,7 @@ Regras que não se quebram:
 - Depois de publicar, entregue o checklist do Olist Hub de status_lote: importar cada anúncio pelo código MLB e "relacionar produto" com o SKU certo. Não use "relacionar anúncios" em massa: ele cruza pelo título.
 
 Caminho padrão, qualquer peça (anúncio modelo):
-1. Peça o SKU e o código (ou link) de um anúncio que já vende do mesmo tipo de peça: é o anúncio modelo. Se a pessoa não souber, peça o link de um anúncio da loja parecido.
+1. Peça só o SKU. Chame sugerir_modelo com ele: o conector procura nos anúncios da própria loja um do mesmo tipo de peça. Mostre o primeiro candidato e peça um "ok" (ou que escolha outro da lista). Se não achar nada, peça à pessoa o nome da peça (sugerir_modelo com texto) ou o link de um anúncio parecido.
 2. consultar_produto com o SKU: nome, marca, GTIN, estoque, preço, embalagem e fotos que a Olist já tem. Use para não perguntar o que já está lá, e mostre para a pessoa conferir.
 3. ler_modelo com o anúncio modelo: categoria, atributos que vão copiados, atributos que são de cada produto (com o valor do modelo só como exemplo), obrigatórios da categoria, fotos e descrição do modelo.
 4. Monte a ficha: título no mesmo padrão do título do modelo, com os veículos e o OEM, até 60 caracteres; descrição no mesmo padrão da do modelo, trocando só o que é do produto (nome, aplicações, similares, OEM) e mantendo o texto padrão da loja; atributos de cada produto que a pessoa informou, pelo código do atributo (ex.: {"EXTENDED_LENGTH": "32 cm"}); fotos na ordem do anúncio. Fotos genéricas do modelo (banner, selo, "evite erro na compra") podem ser reaproveitadas pelo link que ler_modelo mostra; foto do produto ou do carro tem de ser do produto novo.
@@ -138,6 +139,33 @@ export function criarServidorAnuncios(opcoes: { paginaFotos?: string } = {}): Mc
         ].join("\n\n")
       })
       return texto(partes.join("\n\n"))
+    },
+  )
+
+  server.registerTool(
+    "sugerir_modelo",
+    {
+      title: "Sugerir o anúncio modelo",
+      description: "Procura nos anúncios ativos das duas contas um do mesmo tipo de peça, a partir do nome do produto na Olist (sku) ou de um texto. Devolve até 5 candidatos, o mais provável primeiro. Não grava nada.",
+      inputSchema: {
+        sku: z.string().optional().describe("SKU do produto na Olist; o nome dele vira a busca"),
+        texto: z.string().optional().describe("Nome da peça, quando não há SKU ou a busca pelo SKU não achou nada"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ sku, texto: nomePeca }) => {
+      if (!sku?.trim() && !nomePeca?.trim()) return texto("Mande o SKU ou o nome da peça.")
+      const r = await sugerirModelos({ sku, texto: nomePeca })
+      if (!r.nome) return texto(`Não achei o SKU ${sku} nas Olists. Peça o nome da peça e chame de novo com texto.`)
+      if (!r.candidatos.length) return texto(`Nenhum anúncio ativo da loja parecido com "${r.nome}" (buscas: ${r.buscas.join(", ")}). Peça o link de um anúncio parecido ou tente outro nome.`)
+      return texto(
+        `Produto: ${r.nome}\n\n` +
+          tabela(
+            ["#", "Anúncio", "Título", "Preço", "Vendidos", "Conta", "Categoria"],
+            r.candidatos.map((c, i) => [i + 1, c.link ? `[${c.id}](${c.link})` : c.id, c.titulo, brl(c.preco), c.vendidos, contaNome(c.conta), c.categoriaId]),
+          ) +
+          "\n\nO 1 é o mais provável. Com o ok da pessoa, use ler_modelo com ele.",
+      )
     },
   )
 
