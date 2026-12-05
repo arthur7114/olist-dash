@@ -1,20 +1,12 @@
-// Fotos que trocam por SKU no anúncio. A página de fotos sobe cada uma para o Vercel Blob
-// e devolve o link público, que é o que o Mercado Livre aceita.
+// Fotos do anúncio: a página sobe cada uma para o Vercel Blob e devolve o link público,
+// que é o que o Mercado Livre aceita. Serve para qualquer peça: a ordem das fotos é a do anúncio.
 
-export const SLOTS_FOTO = [
-  { id: "carro", rotulo: "Carro com 1 amortecedor", curto: "carro" },
-  { id: "carroPar", rotulo: "Carro com o par", curto: "par" },
-  { id: "medidas", rotulo: "Medidas", curto: "medidas" },
-  { id: "aplicacao", rotulo: 'Card "Se liga na aplicação"', curto: "aplicação" },
-] as const
-
-export type SlotFoto = (typeof SLOTS_FOTO)[number]["id"]
-
+export const MAX_FOTOS = 12
 export const TIPOS_FOTO = ["image/jpeg", "image/png", "image/webp"]
 export const MAX_FOTO_BYTES = 15 * 1024 * 1024
 
-// anuncios/<SKU>/<slot>.<ext>: o caminho é montado no navegador e conferido aqui no servidor.
-const CAMINHO = /^anuncios\/[A-Z0-9-]{2,40}\/(carro|carroPar|medidas|aplicacao)\.(jpg|png|webp)$/
+// anuncios/<SKU>/<nome>.<ext>: o caminho é montado no navegador e conferido aqui no servidor.
+const CAMINHO = /^anuncios\/[A-Z0-9-]{2,40}\/[a-z0-9-]{1,24}\.(jpg|png|webp)$/
 
 export function caminhoFotoValido(caminho: string): boolean {
   return CAMINHO.test(caminho)
@@ -31,7 +23,7 @@ export function extensaoDoTipo(tipo: string): "jpg" | "png" | "webp" | null {
   return null
 }
 
-// Linha pronta para colar na ficha, no mesmo formato do modelo do conector.
-export function linhaDeFotos(links: Partial<Record<SlotFoto, string>>): string {
-  return "Fotos: " + SLOTS_FOTO.map((s) => `${s.curto} ${links[s.id] ?? "<link>"}`).join(" · ")
+// Linha pronta para colar na conversa: os links na ordem em que vão ao anúncio.
+export function linhaDeFotos(links: string[]): string {
+  return "Fotos (na ordem): " + (links.length ? links.map((u, i) => `${i + 1} ${u}`).join(" · ") : "<links>")
 }

@@ -30,7 +30,7 @@ export default async function PaginaFotos({ params, searchParams }: Props) {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Fotos do anúncio</h1>
           <p className="text-sm text-muted-foreground text-pretty">
-            Escreva o SKU, solte as 4 fotos e copie a linha de fotos para a conversa com o Claude. Quem já tem os links pode colar direto na conversa.
+            Escreva o SKU, solte as fotos na ordem do anúncio e copie a linha de fotos para a conversa com o Claude. Quem já tem os links pode colar direto na conversa.
           </p>
         </div>
         <FotosUploader chave={chave} skuInicial={sku ?? ""} />

@@ -10,7 +10,8 @@ import { fetchProductFull, fetchProductIdBySku, updateProductFull, type TinyProd
 import { buildPutBody } from "@/lib/olist-catalog-fill"
 import { MOLDES, type Formato, type Molde } from "./molde"
 import { checarFicha, embalagemDoFormato, familiasDeVeiculo, lotesDeCompatibilidade, montarDescricao, montarItem, montarTitulo, type Ficha, type ItemMl } from "./montar"
-import { adicionarCompatibilidades, contarVeiculos, criarItem, definirDescricao, validarItem } from "./ml"
+import { adicionarCompatibilidades, contarVeiculos, criarItem, definirDescricao, lerCategoria, lerDescricao, lerItem, validarItem } from "./ml"
+import { checarFichaModelo, montarItemModelo, montarModelo, normalizarMlb, type FichaModelo, type ModeloAnuncio } from "./modelo"
 
 export const CONTAS: MlConta[] = ["atual", "sp"]
 export const FORMATOS: Formato[] = ["unidade", "par"]
@@ -188,23 +189,118 @@ export async function publicar(ids: number[], confirmar: boolean): Promise<Resul
 // Depois do POST: descrição, compatibilidades e medidas na Olist. Falha aqui não desfaz o anúncio.
 async function completarPublicacao(token: string, itemId: string, r: Linha): Promise<string[]> {
   const pend: string[] = []
-  const molde = moldeDe(r.familia)
-  const formato = r.formato as Formato
-  const ficha = r.ficha as Ficha
+  const porModelo = r.familia.startsWith(PREFIXO_MODELO)
+  const ficha = r.ficha as Ficha | FichaModelo
+  const posicao = porModelo ? null : moldeDe(r.familia).formatos[r.formato as Formato].posicao
   if (r.descricao) await definirDescricao(token, itemId, r.descricao).catch((e) => pend.push(`descrição: ${(e as Error).message}`))
-  try {
-    const familias = []
-    for (const f of familiasDeVeiculo(ficha.aplicacoes)) familias.push({ ...f, veiculos: await contarVeiculos(token, f) })
-    const lotes = lotesDeCompatibilidade(familias)
-    if (!lotes.length) pend.push("compatibilidades: nenhum veículo encontrado no catálogo do ML para a aplicação")
-    for (const l of lotes) await adicionarCompatibilidades(token, itemId, l, molde.formatos[formato].posicao)
-  } catch (e) {
-    pend.push(`compatibilidades: ${(e as Error).message}`)
+  const aplicacoes = ficha.aplicacoes ?? []
+  if (aplicacoes.length) {
+    try {
+      const familias = []
+      for (const f of familiasDeVeiculo(aplicacoes)) familias.push({ ...f, veiculos: await contarVeiculos(token, f) })
+      const lotes = lotesDeCompatibilidade(familias)
+      if (!lotes.length) pend.push("compatibilidades: nenhum veículo encontrado no catálogo do ML para a aplicação")
+      for (const l of lotes) await adicionarCompatibilidades(token, itemId, l, posicao)
+    } catch (e) {
+      pend.push(`compatibilidades: ${(e as Error).message}`)
+    }
   }
-  if (formato === "unidade") {
-    await gravarMedidasOlist(r.conta as MlConta, r.sku, ficha).catch((e) => pend.push(`medidas na Olist: ${(e as Error).message}`))
+  if (porModelo || r.formato === "unidade") {
+    await gravarMedidasOlist(r.conta as MlConta, r.sku, ficha as Ficha).catch((e) => pend.push(`medidas na Olist: ${(e as Error).message}`))
   }
   return pend
+}
+
+// ---- Qualquer peça, a partir de um anúncio modelo ----
+
+export const PREFIXO_MODELO = "modelo:"
+
+// Lê o modelo com o token da conta atual; se o anúncio for da outra conta e a leitura falhar, tenta a SP.
+export async function lerModelo(mlb: string): Promise<ModeloAnuncio> {
+  const id = normalizarMlb(mlb)
+  if (!/^MLB\d+$/.test(id)) throw new Error(`"${mlb}" não parece um código de anúncio (MLB seguido de números).`)
+  let ultimoErro: unknown = null
+  for (const conta of CONTAS) {
+    try {
+      const token = await tokenMl(conta)
+      const item = await lerItem(token, id)
+      const [descricao, categoria] = await Promise.all([lerDescricao(token, id), lerCategoria(token, item.category_id)])
+      return montarModelo(item, descricao, categoria)
+    } catch (e) {
+      ultimoErro = e
+    }
+  }
+  throw ultimoErro instanceof Error ? ultimoErro : new Error(`Não consegui ler o anúncio ${id}.`)
+}
+
+async function modelosDe(fichas: FichaModelo[]): Promise<Map<string, ModeloAnuncio | Error>> {
+  const out = new Map<string, ModeloAnuncio | Error>()
+  for (const f of fichas) {
+    const id = normalizarMlb(f.modelo ?? "")
+    if (out.has(id)) continue
+    out.set(id, await lerModelo(id).catch((e) => (e instanceof Error ? e : new Error(String(e)))))
+  }
+  return out
+}
+
+export async function prepararLoteModelo(fichas: FichaModelo[]): Promise<Preparo[]> {
+  const modelos = await modelosDe(fichas)
+  const out: Preparo[] = []
+  for (const ficha of fichas) {
+    const modelo = modelos.get(normalizarMlb(ficha.modelo ?? ""))!
+    const { travas, perguntas } = modelo instanceof Error ? { travas: [`anúncio modelo: ${modelo.message}`], perguntas: [] } : checarFichaModelo(ficha, modelo)
+    const olist: Record<string, string> = {}
+    for (const conta of CONTAS) {
+      try {
+        const p = await buscarNaOlist(conta, ficha.sku.trim())
+        olist[conta] = p ? `${p.estoque} un` : "não cadastrado"
+      } catch (e) {
+        olist[conta] = `erro: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`
+      }
+    }
+    out.push({ sku: ficha.sku, travas, perguntas, olist })
+  }
+  return out
+}
+
+export async function gerarRascunhosModelo(lote: string, fichas: FichaModelo[]): Promise<Linha[]> {
+  const modelos = await modelosDe(fichas)
+  const db = getDb()
+  for (const ficha of fichas) {
+    const id = normalizarMlb(ficha.modelo ?? "")
+    const modelo = modelos.get(id)!
+    const sku = ficha.sku.trim()
+    for (const conta of CONTAS) {
+      let status = "rascunho"
+      let motivo: string | null = null
+      let item: ItemMl | null = null
+      let descricao: string | null = null
+      if (modelo instanceof Error) {
+        status = "bloqueado"
+        motivo = `Anúncio modelo: ${modelo.message}`
+      } else {
+        const { travas, perguntas } = checarFichaModelo(ficha, modelo)
+        const p = travas.length || perguntas.length ? null : await buscarNaOlist(conta, sku).catch(() => null)
+        if (travas.length || perguntas.length) {
+          status = "bloqueado"
+          motivo = `Falta na ficha: ${[...travas, ...perguntas].join("; ")}`
+        } else if (!p) {
+          status = "bloqueado"
+          motivo = `SKU ${sku} não está cadastrado (ou está inativo) na Olist ${conta === "sp" ? "SP" : "atual"}.`
+        } else {
+          item = montarItemModelo(modelo, ficha, { sku, gtin: p.gtin, estoque: p.estoque })
+          descricao = ficha.descricao.trim()
+          if (p.estoque <= 0) motivo = "Estoque zero na Olist: o anúncio sai sem unidades."
+        }
+      }
+      const values = { lote, familia: `${PREFIXO_MODELO}${id}`, sku, formato: "item", conta, status, ficha, item, descricao, motivo, itemId: null, atualizadoEm: new Date() }
+      await db
+        .insert(anuncioRascunhos)
+        .values(values)
+        .onConflictDoUpdate({ target: [anuncioRascunhos.lote, anuncioRascunhos.sku, anuncioRascunhos.formato, anuncioRascunhos.conta], set: values })
+    }
+  }
+  return listarLote(lote)
 }
 
 // Só preenche medidas vazias no produto unitário da Olist da mesma conta.
@@ -230,4 +326,52 @@ export async function rascunhosPorStatus(lote: string, status: string[]): Promis
     .from(anuncioRascunhos)
     .where(and(eq(anuncioRascunhos.lote, lote), inArray(anuncioRascunhos.status, status)))
     .orderBy(anuncioRascunhos.id)
+}
+
+export type ProdutoConsultado = {
+  conta: MlConta
+  achou: boolean
+  nome?: string
+  marca?: string | null
+  categoria?: string | null
+  gtin?: string | null
+  estoque?: number
+  preco?: number | null
+  embalagem?: { larguraCm?: number | null; alturaCm?: number | null; comprimentoCm?: number | null; pesoKg?: number | null }
+  fornecedores?: string[]
+  fotos?: string[]
+  descricaoComplementar?: string | null
+  erro?: string
+}
+
+// O que a Olist já sabe do SKU, nas duas contas: ajuda a preencher a ficha sem perguntar à toa.
+export async function consultarProduto(sku: string): Promise<ProdutoConsultado[]> {
+  const out: ProdutoConsultado[] = []
+  for (const conta of CONTAS) {
+    try {
+      const p = await buscarNaOlist(conta, sku.trim())
+      if (!p) {
+        out.push({ conta, achou: false })
+        continue
+      }
+      const d = p.produto.dimensoes ?? {}
+      out.push({
+        conta,
+        achou: true,
+        nome: p.produto.descricao,
+        marca: p.produto.marca?.nome ?? null,
+        categoria: p.produto.categoria?.nome ?? null,
+        gtin: p.gtin,
+        estoque: p.estoque,
+        preco: p.produto.precos?.preco ?? null,
+        embalagem: { larguraCm: d.largura, alturaCm: d.altura, comprimentoCm: d.comprimento, pesoKg: d.pesoBruto ?? d.pesoLiquido },
+        fornecedores: (p.produto.fornecedores ?? []).map((f) => [f.nome, f.codigoProdutoNoFornecedor].filter(Boolean).join(": ")).filter(Boolean),
+        fotos: (p.produto.anexos ?? []).map((a) => a.url ?? "").filter((u) => /^https?:\/\//.test(u)),
+        descricaoComplementar: p.produto.descricaoComplementar?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400) || null,
+      })
+    } catch (e) {
+      out.push({ conta, achou: false, erro: e instanceof Error ? e.message.slice(0, 120) : String(e) })
+    }
+  }
+  return out
 }
