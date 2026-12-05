@@ -7,14 +7,12 @@ import type { ItemMl } from "@/lib/anuncios/montar"
 import {
   ajustarRascunho,
   consultarProduto,
-  gerarRascunhos,
   gerarRascunhosModelo,
   lerModelo,
   sugerirModelos,
   lerRascunho,
   listarLote,
   MAX_POR_PUBLICACAO,
-  prepararLote,
   prepararLoteModelo,
   publicar,
 } from "@/lib/anuncios/servico"
@@ -32,21 +30,21 @@ Caminho padrão, qualquer peça (anúncio modelo):
 1. Peça só o SKU. Chame sugerir_modelo com ele: o conector procura nos anúncios da própria loja um do mesmo tipo de peça. Mostre o primeiro candidato e peça um "ok" (ou que escolha outro da lista). Se não achar nada, peça à pessoa o nome da peça (sugerir_modelo com texto) ou o link de um anúncio parecido.
 2. consultar_produto com o SKU: nome, marca, GTIN, estoque, preço, embalagem e fotos que a Olist já tem. Use para não perguntar o que já está lá, e mostre para a pessoa conferir.
 3. ler_modelo com o anúncio modelo: categoria, atributos que vão copiados, atributos que são de cada produto (com o valor do modelo só como exemplo), obrigatórios da categoria, fotos e descrição do modelo.
-4. Monte a ficha: título no mesmo padrão do título do modelo, com os veículos e o OEM, até 60 caracteres; descrição no mesmo padrão da do modelo, trocando só o que é do produto (nome, aplicações, similares, OEM) e mantendo o texto padrão da loja; atributos de cada produto que a pessoa informou, pelo código do atributo (ex.: {"EXTENDED_LENGTH": "32 cm"}); fotos na ordem do anúncio. Fotos genéricas do modelo (banner, selo, "evite erro na compra") podem ser reaproveitadas pelo link que ler_modelo mostra; foto do produto ou do carro tem de ser do produto novo.
-5. preparar_lote_modelo → responder o que faltar → gerar_rascunhos_modelo → mostrar a tabela → publicar sem confirmar (só valida) → mostrar o resultado → com o "sim", publicar com confirmar=true.
+4. Monte a ficha (embalagem e fotos que a Olist já tem entram sozinhas se a ficha não trouxer): título no mesmo padrão do título do modelo, com os veículos e o OEM, até 60 caracteres; descrição no mesmo padrão da do modelo, trocando só o que é do produto (nome, aplicações, similares, OEM) e mantendo o texto padrão da loja; atributos de cada produto que a pessoa informou, pelo código do atributo que ler_modelo mostrou (ex.: {"PART_NUMBER": "…"}); fotos na ordem do anúncio. Fotos genéricas do modelo (banner, selo, "evite erro na compra") podem ser reaproveitadas pelo link que ler_modelo mostra; foto do produto ou do carro tem de ser do produto novo.
+5. preparar_lote → responder o que faltar → gerar_rascunhos → mostrar a tabela → publicar sem confirmar (só valida) → mostrar o resultado → com o "sim", publicar com confirmar=true.
 Kit ou par: é outro SKU (ex.: "SW0888 - PAR") com o próprio anúncio modelo de kit, numa ficha à parte no mesmo lote.
 
-Atalho, só amortecedor da tampa traseira (molde pronto, monta título, descrição e o par sozinho): preparar_lote → gerar_rascunhos. Modelo de ficha para esse atalho:
-SKU: <SKU unitário>
+Nada aqui é só de amortecedor: o que a ficha pede vem da categoria do anúncio modelo. Medida (comprimento, diâmetro, espessura…) só entra se a categoria pedir ou se a pessoa informar. Não peça campo que o modelo e a categoria não usam.
+
+Quando a pessoa disser que quer anunciar um SKU e não mandar os dados, peça só o que ainda falta depois de sugerir_modelo, consultar_produto e ler_modelo. Modelo de mensagem para ela preencher (só as linhas que faltam; os campos entre < > são dela, nunca seus):
 OEM: <código OEM original>
 Aplicação: <marca> <modelo> <ano inicial> a <ano final ou "em diante">
-Aberto <cm>, fechado <cm>
-Embalagem da unidade <largura> x <altura> x <profundidade> cm, <peso> kg
-Cofap <código> / Nakata <código> (se tiver)
-Fotos: carro com 1 <link> · carro com o par <link> · medidas <link> · aplicação <link>
+<atributo que a categoria pede>: <valor>
+Preço: <valor>
+Fotos: <links ou "vou mandar pela página">
 
 Fotos: imagem colada na conversa serve para você ler os dados (OEM, medidas, similares), mas não vai para o anúncio. O anúncio precisa do link de cada foto, que abra a imagem direto (.jpg, .png ou .webp). Link de pasta do Drive não serve.${paginaFotos ? `
-Se a pessoa não tiver os links (foto só no computador ou no celular), mande esta página: ${paginaFotos}?sku=<SKU>. Ela solta as fotos na ordem do anúncio (a primeira é a capa), pode reordenar, e a página devolve a linha "Fotos (na ordem): …" para colar de volta na conversa. No atalho do amortecedor, peça a ordem: carro com 1, carro com o par, medidas, aplicação. Não mostre essa página fora da conversa com a equipe.` : ""}
+Se a pessoa não tiver os links (foto só no computador ou no celular), mande esta página: ${paginaFotos}?sku=<SKU>. Ela solta as fotos na ordem do anúncio (a primeira é a capa), pode reordenar, e a página devolve a linha "Fotos (na ordem): …" para colar de volta na conversa. Não mostre essa página fora da conversa com a equipe.` : ""}
 
 Rascunho da conta SP bloqueado por "SKU não cadastrado na Olist SP" é esperado enquanto o cadastro da Olist SP não for copiado: siga só com a conta atual.
 O aviso "User has not mode me1" é do frete e não impede publicar.
@@ -80,26 +78,6 @@ const fichaModeloSchema = z.object({
   embalagem: embalagemSchema.describe("Embalagem deste SKU"),
   fotos: z.array(z.string()).describe("Links das fotos na ordem do anúncio; a primeira é a capa"),
   descricao: z.string().describe("Descrição completa, no padrão da descrição do modelo"),
-})
-
-const fichaSchema = z.object({
-  sku: z.string().describe("SKU do produto unitário na Olist, ex.: SW0888"),
-  oem: z.string().describe("Código OEM original, como está na imagem ou na fala da pessoa"),
-  aplicacoes: z
-    .array(z.object({ marca: z.string(), modelo: z.string(), anoInicio: z.number().int(), anoFim: z.number().int().nullish() }))
-    .describe("Veículos: marca, modelo, ano inicial e, se houver, ano final"),
-  comprimentoAbertoCm: z.number().nullish(),
-  comprimentoFechadoCm: z.number().nullish(),
-  forcaKgf: z.number().nullish(),
-  embalagem: z
-    .object({ larguraCm: z.number().nullish(), alturaCm: z.number().nullish(), comprimentoCm: z.number().nullish(), pesoKg: z.number().nullish() })
-    .nullish()
-    .describe("Embalagem da UNIDADE; o par é calculado"),
-  similares: z.object({ cofap: z.string().nullish(), nakata: z.string().nullish() }).nullish(),
-  fotos: z
-    .object({ carro: z.string().nullish(), carroPar: z.string().nullish(), medidas: z.string().nullish(), aplicacao: z.string().nullish() })
-    .nullish()
-    .describe("Links públicos das 4 fotos que trocam por SKU"),
 })
 
 export function criarServidorAnuncios(opcoes: { paginaFotos?: string } = {}): McpServer {
@@ -198,9 +176,9 @@ export function criarServidorAnuncios(opcoes: { paginaFotos?: string } = {}): Mc
   )
 
   server.registerTool(
-    "preparar_lote_modelo",
+    "preparar_lote",
     {
-      title: "Conferir fichas (qualquer peça)",
+      title: "Conferir fichas",
       description: "Confere cada ficha contra o anúncio modelo (o que trava, o que perguntar, obrigatórios da categoria) e se o SKU existe nas duas Olists, com estoque. Não grava nada.",
       inputSchema: { fichas: z.array(fichaModeloSchema).min(1).max(30) },
       annotations: { readOnlyHint: true },
@@ -217,64 +195,15 @@ export function criarServidorAnuncios(opcoes: { paginaFotos?: string } = {}): Mc
   )
 
   server.registerTool(
-    "gerar_rascunhos_modelo",
+    "gerar_rascunhos",
     {
-      title: "Gerar rascunhos (qualquer peça)",
+      title: "Gerar rascunhos",
       description: "Monta o anúncio de cada ficha a partir do anúncio modelo, para as duas contas, e guarda como rascunho. Gerar de novo no mesmo lote substitui o rascunho. Não publica.",
       inputSchema: { lote: z.string().optional().describe("Nome do lote; padrão: data de hoje"), fichas: z.array(fichaModeloSchema).min(1).max(30) },
     },
     async ({ lote, fichas }) => {
       const nome = lote?.trim() || new Date().toISOString().slice(0, 10)
       const linhas = await gerarRascunhosModelo(nome, fichas)
-      return texto(
-        `Lote ${nome}: ${linhas.length} rascunhos.\n\n` +
-          tabela(
-            ["Id", "SKU", "Conta", "Título", "Preço", "Estoque", "Situação"],
-            linhas.map((l) => {
-              const it = l.item as ItemMl | null
-              return [l.id, l.sku, contaNome(l.conta), it?.family_name ?? "—", brl(it?.price), it?.available_quantity ?? "—", l.motivo ? `${l.status}: ${l.motivo}` : l.status]
-            }),
-          ) +
-          "\n\nPara ver um anúncio inteiro, use ver_rascunho. Para validar sem publicar, use publicar com confirmar=false.",
-      )
-    },
-  )
-
-  server.registerTool(
-    "preparar_lote",
-    {
-      title: "Conferir fichas do amortecedor",
-      description: "Só amortecedor da tampa traseira. Confere cada ficha (o que trava, o que perguntar) e se o SKU unitário e o kit PAR existem nas duas Olists, com estoque. Não grava nada.",
-      inputSchema: { fichas: z.array(fichaSchema).min(1).max(30) },
-      annotations: { readOnlyHint: true },
-    },
-    async ({ fichas }) => {
-      const r = await prepararLote(fichas)
-      return texto(
-        tabela(
-          ["SKU", "Trava", "Perguntar", "Olist atual (un / par)", "Olist SP (un / par)"],
-          r.map((p) => [
-            p.sku,
-            p.travas.join("; ") || "—",
-            p.perguntas.join("; ") || "—",
-            `${p.olist["atual/unidade"]} / ${p.olist["atual/par"]}`,
-            `${p.olist["sp/unidade"]} / ${p.olist["sp/par"]}`,
-          ]),
-        ) + "\n\nSKU sem cadastro numa Olist fica bloqueado naquela conta até ser cadastrado lá.",
-      )
-    },
-  )
-
-  server.registerTool(
-    "gerar_rascunhos",
-    {
-      title: "Gerar rascunhos do amortecedor",
-      description: "Só amortecedor da tampa traseira. Monta unitário e par para as duas contas a partir do molde (amortecedor da tampa traseira) e guarda como rascunho. Gerar de novo no mesmo lote substitui o rascunho. Não publica.",
-      inputSchema: { lote: z.string().optional().describe("Nome do lote; padrão: data de hoje"), fichas: z.array(fichaSchema).min(1).max(30) },
-    },
-    async ({ lote, fichas }) => {
-      const nome = lote?.trim() || new Date().toISOString().slice(0, 10)
-      const linhas = await gerarRascunhos(nome, fichas)
       return texto(
         `Lote ${nome}: ${linhas.length} rascunhos.\n\n` +
           tabela(

@@ -226,3 +226,29 @@ export function ranquearCandidatos(cands: Candidato[], max = 5, kit = false): Ca
     .sort((a, b) => formato(b) - formato(a) || porCategoria.get(b.categoriaId)! - porCategoria.get(a.categoriaId)! || b.vendidos - a.vendidos)
     .slice(0, max)
 }
+
+// ---- Dados que a Olist já tem ----
+
+export type DoOlist = {
+  embalagem?: { larguraCm?: number | null; alturaCm?: number | null; comprimentoCm?: number | null; pesoKg?: number | null } | null
+  fotos?: string[] | null
+}
+
+// Completa o que a ficha não trouxe com o cadastro da Olist: embalagem campo a campo e as fotos,
+// só quando a ficha não tem nenhuma. O que a pessoa informou nunca é trocado.
+export function completarComOlist(f: FichaModelo, o: DoOlist | null): FichaModelo {
+  if (!o) return f
+  const e = f.embalagem ?? {}
+  const oe = o.embalagem ?? {}
+  const pega = (a: number | null | undefined, b: number | null | undefined) => (positivo(a) ? a : positivo(b) ? b : a)
+  return {
+    ...f,
+    embalagem: {
+      larguraCm: pega(e.larguraCm, oe.larguraCm),
+      alturaCm: pega(e.alturaCm, oe.alturaCm),
+      comprimentoCm: pega(e.comprimentoCm, oe.comprimentoCm),
+      pesoKg: pega(e.pesoKg, oe.pesoKg),
+    },
+    fotos: f.fotos?.length ? f.fotos : (o.fotos ?? []).filter((u) => url(u)).slice(0, 12),
+  }
+}
