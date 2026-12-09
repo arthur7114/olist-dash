@@ -40,8 +40,9 @@ export function FotosUploader({ chave, skuInicial }: { chave: string; skuInicial
         onUploadProgress: ({ percentage }) => atualizar(foto.id, { pct: Math.round(percentage) }),
       })
       atualizar(foto.id, { fase: "pronto", url: blob.url, pct: 100 })
-    } catch {
-      atualizar(foto.id, { fase: "erro", msg: "Não consegui subir. Remova e tente de novo." })
+    } catch (e) {
+      const motivo = e instanceof Error ? e.message.replace(/^Vercel Blob:\s*/, "") : ""
+      atualizar(foto.id, { fase: "erro", msg: `Não consegui subir. Remova e tente de novo.${motivo ? ` (${motivo})` : ""}` })
     }
   }
 
