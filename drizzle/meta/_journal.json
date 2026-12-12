@@ -106,6 +106,13 @@
       "when": 1794681455524,
       "tag": "0014_anuncio_rascunhos",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797082078697,
+      "tag": "0015_anuncio_hub",
+      "breakpoints": true
     }
   ]
 }

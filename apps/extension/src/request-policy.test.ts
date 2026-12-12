@@ -7,6 +7,8 @@ describe("política de requisições do service worker", () => {
     expect(isAllowedApiRequest("/api/extension/settings", "PUT")).toBe(true)
     expect(isAllowedApiRequest("/api/extension/refresh", "POST")).toBe(true)
     expect(isAllowedApiRequest("/api/extension/settings", "DELETE")).toBe(false)
+    expect(isAllowedApiRequest("/api/extension/hub/pendentes?integracoes=10746", "GET")).toBe(true)
+    expect(isAllowedApiRequest("/api/extension/hub/resultado", "POST")).toBe(true)
   })
 
   it("bloqueia URLs absolutas e qualquer chamada ao Mercado Livre", () => {

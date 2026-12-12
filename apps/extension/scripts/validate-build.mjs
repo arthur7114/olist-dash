@@ -5,7 +5,7 @@ const dist = new URL("../dist/", import.meta.url)
 const manifest = JSON.parse(await readFile(new URL("manifest.json", dist), "utf8"))
 
 if (manifest.manifest_version !== 3) throw new Error("O pacote deve usar Manifest V3.")
-if (JSON.stringify(manifest.permissions) !== JSON.stringify(["storage"])) {
+if (JSON.stringify(manifest.permissions) !== JSON.stringify(["storage", "alarms"])) {
   throw new Error(`Permissões inesperadas: ${JSON.stringify(manifest.permissions)}`)
 }
 

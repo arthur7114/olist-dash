@@ -2,16 +2,21 @@
   "manifest_version": 3,
   "name": "OEM Precificação ML",
   "version": "0.1.0",
-  "description": "Simula margens e avalia promoções da conta OEM no Mercado Livre.",
+  "description": "Simula margens e avalia promoções da conta OEM no Mercado Livre, e vincula na Olist os anúncios novos.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["storage"],
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
   "host_permissions": [
     "https://*.mercadolivre.com.br/*",
+    "https://hub.olist.com/*",
+    "https://hub-bff.olist.com/*",
     "https://olist-dash.vercel.app/*"
   ],
   "optional_host_permissions": [
@@ -32,8 +37,21 @@
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://*.mercadolivre.com.br/*"],
-      "js": ["assets/content-script.js"],
+      "matches": [
+        "https://*.mercadolivre.com.br/*"
+      ],
+      "js": [
+        "assets/content-script.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://hub.olist.com/*"
+      ],
+      "js": [
+        "assets/hub-content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

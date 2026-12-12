@@ -16,6 +16,7 @@ import {
   prepararLoteModelo,
   publicar,
 } from "@/lib/anuncios/servico"
+import { rotuloHub } from "@/lib/anuncios/hub"
 
 const instrucoes = (paginaFotos?: string) => `Você cria anúncios novos de autopeças da OEM Parts no Mercado Livre, nas duas contas (atual e SP). Serve para qualquer peça.
 Quem conversa com você NÃO é técnico: fale em português comum, nunca em token, API ou MCP.
@@ -24,7 +25,7 @@ Regras que não se quebram:
 - Nunca invente código OEM, similares, medidas, anos ou preço. Esses dados vêm da pessoa, das imagens que ela mandar ou da Olist (consultar_produto). Faltou, pergunte.
 - Validar não publica. Publicar (confirmar=true) só depois de um "sim" explícito da pessoa.
 - No primeiro lote do dia, valide e publique um SKU sozinho antes dos outros.
-- Depois de publicar, entregue o checklist do Olist Hub de status_lote: importar cada anúncio pelo código MLB e "relacionar produto" com o SKU certo. Não use "relacionar anúncios" em massa: ele cruza pelo título.
+- Depois de publicar, o vínculo com a Olist é automático: a extensão da OEM importa cada anúncio no Olist Hub e relaciona com o SKU exato, enquanto o navegador da operação estiver aberto e logado na Olist. Use status_lote para ver a coluna Olist ("na fila", "vinculado" ou "erro"). Só se aparecer erro, peça para a pessoa vincular aquele anúncio à mão no Hub ("relacionar produto" com o SKU do lote; nunca "relacionar anúncios" em massa, que cruza pelo título).
 
 Caminho padrão, qualquer peça (anúncio modelo):
 1. Peça só o SKU. Chame sugerir_modelo com ele: o conector procura nos anúncios da própria loja um do mesmo tipo de peça. Mostre o primeiro candidato e peça um "ok" (ou que escolha outro da lista). Se não achar nada, peça à pessoa o nome da peça (sugerir_modelo com texto) ou o link de um anúncio parecido.
@@ -280,20 +281,24 @@ export function criarServidorAnuncios(opcoes: { paginaFotos?: string } = {}): Mc
   server.registerTool(
     "status_lote",
     {
-      title: "Situação do lote e checklist do Hub",
-      description: "Lista os rascunhos de um lote com status e código MLB, e o checklist de vínculo no Olist Hub para os publicados.",
+      title: "Situação do lote e vínculo na Olist",
+      description: "Lista os rascunhos de um lote com status, código MLB e a situação do vínculo com o produto na Olist (feito sozinho pela extensão).",
       inputSchema: { lote: z.string() },
       annotations: { readOnlyHint: true },
     },
     async ({ lote }) => {
       const linhas = await listarLote(lote)
       if (!linhas.length) return texto(`Não há rascunhos no lote ${lote}.`)
-      const pub = linhas.filter((l) => l.status === "publicado" && l.itemId)
-      const hub = pub.length
-        ? "\n\n**Vincular no Olist Hub** (Cadastros > Anúncios > Mercado Livre > importar anúncios > Importação por identificador externo):\n" +
-          pub.map((l) => `- [ ] Olist ${contaNome(l.conta)}: importar ${l.itemId} e relacionar com o produto ${l.sku}`).join("\n")
+      const naFila = linhas.filter((l) => rotuloHub(l) === "na fila").length
+      const aviso = naFila
+        ? `\n\n${naFila} anúncio(s) na fila do vínculo com a Olist. A extensão faz sozinha quando o navegador da operação estiver aberto e logado na Olist da conta.`
         : ""
-      return texto(tabela(["Id", "SKU", "Conta", "Status", "Anúncio", "Aviso"], linhas.map((l) => [l.id, l.sku, contaNome(l.conta), l.status, l.itemId ?? "—", l.motivo ?? "—"])) + hub)
+      return texto(
+        tabela(
+          ["Id", "SKU", "Conta", "Status", "Anúncio", "Olist", "Aviso"],
+          linhas.map((l) => [l.id, l.sku, contaNome(l.conta), l.status, l.itemId ?? "—", rotuloHub(l), l.motivo ?? "—"]),
+        ) + aviso,
+      )
     },
   )
 
