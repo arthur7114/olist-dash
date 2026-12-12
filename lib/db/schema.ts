@@ -322,6 +322,11 @@ export const anuncioRascunhos = pgTable(
     descricao: text("descricao"),
     motivo: text("motivo"),
     itemId: text("item_id"),
+    // Vínculo do anúncio publicado com o produto no Olist Hub (feito pela extensão no navegador).
+    // null = ainda não tentado; "vinculado" | "erro".
+    hubStatus: text("hub_status"),
+    hubMotivo: text("hub_motivo"),
+    hubEm: timestamp("hub_em", { withTimezone: true }),
     criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
   },

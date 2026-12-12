@@ -42,18 +42,15 @@ Fotos: carro <link> · par <link> · medidas <link> · aplicação <link>
 3. `publicar` com `confirmar=false`. Isso só valida, não publica nada.
 4. Mostre o resultado e espere um "sim" explícito.
 5. `publicar` com `confirmar=true`. No primeiro lote do dia, faça um SKU sozinho antes dos outros.
-6. `status_lote`: entregue o checklist do Olist Hub.
+6. `status_lote`: mostre a coluna Olist. O vínculo é automático.
 
-## Vínculo no Olist Hub (manual)
+## Vínculo na Olist (automático)
 
-Para cada anúncio publicado, na Olist da mesma conta:
+A extensão OEM, no navegador da operação, importa cada anúncio publicado no Olist Hub e relaciona com o SKU exato. Ela roda sozinha enquanto o Chrome estiver aberto e logado na Olist da conta.
 
-1. Cadastros > Anúncios > Mercado Livre > gerenciar > "importar anúncios".
-2. "Importação por identificador externo", digite o MLB e importe.
-3. No menu ⋮ do anúncio: "relacionar produto". Escolha o SKU certo (unitário ou kit PAR).
-4. Confira se a coluna "SKU Produto" mostra o SKU.
-
-Não use "relacionar anúncios" em massa: ele cruza pelo título e erra.
+- Coluna Olist em `status_lote`: "na fila", "vinculado" ou "erro".
+- "na fila" por muito tempo: peça para abrir o Chrome da operação logado na Olist daquela conta.
+- "erro": peça o vínculo à mão só daquele anúncio (no Hub, menu ⋮ > "relacionar produto" > SKU do lote). Nunca "relacionar anúncios" em massa: ele cruza pelo título.
 
 ## Bloqueios comuns
 

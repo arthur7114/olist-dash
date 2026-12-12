@@ -5,6 +5,8 @@ const ALLOWED_REQUESTS: Record<string, readonly string[]> = {
   "/api/extension/pricing/simulate": ["POST"],
   "/api/extension/promotions/evaluate": ["POST"],
   "/api/extension/refresh": ["POST"],
+  "/api/extension/hub/pendentes": ["GET"],
+  "/api/extension/hub/resultado": ["POST"],
 }
 
 export function isAllowedApiRequest(path: string, method = "GET"): boolean {
